@@ -1,0 +1,167 @@
+<html lang="en">
+<head>
+  <title>Model Comparison</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: 'Segoe UI', sans-serif; background: #f4f6f9; color: #1a1a2e; padding: 2rem; }
+    h1 { font-size: 28px; font-weight: 700; margin-bottom: 8px; }
+    p { font-size: 14px; color: #666; margin-bottom: 1rem; }
+    .container { max-width: 900px; margin: 0 auto; background: white; border-radius: 16px; padding: 2rem; border: 1px solid #e5e7eb; }
+    label { display: block; font-size: 13px; font-weight: 600; color: #444; margin-bottom: 5px; margin-top: 1rem; }
+    input, textarea { width: 100%; padding: 10px 12px; border: 1px solid #e0e0e0; border-radius: 8px; font-size: 14px; background: #fafafa; color: #1a1a2e; }
+    button { width: 100%; padding: 12px; background: #6c63ff; color: white; border: none; border-radius: 8px; font-size: 15px; font-weight: 600; cursor: pointer; margin-top: 1.5rem; }
+    button:hover { background: #5a52d5; }
+    .grid { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 1rem; margin-top: 1.5rem; }
+    .model-card { border: 1px solid #e5e7eb; border-radius: 12px; padding: 1rem; }
+    .model-title { font-size: 14px; font-weight: 600; color: #6c63ff; margin-bottom: 8px; }
+    .model-score { font-size: 28px; font-weight: 700; color: #1a1a2e; }
+    .model-decision { padding: 6px 12px; border-radius: 8px; font-size: 13px; font-weight: 600; color: white; text-align: center; margin: 8px 0; }
+    .model-summary { font-size: 13px; color: #666; line-height: 1.6; }
+    .winner-banner { background: #6c63ff; color: white; padding: 12px 20px; border-radius: 8px; font-size: 16px; font-weight: 600; text-align: center; margin-bottom: 1rem; }
+  </style>
+</head>
+<body>
+  <div class="container">
+
+    <h1>Model Comparison</h1>
+    <p>Run the same transcript through 3 different AI models and compare results.</p>
+
+    <label>Interview Transcript</label>
+    <textarea id="transcript" rows="8" placeholder="Paste the full interview here..."></textarea>
+
+    <label>GROQ API Key</label>
+    <input type="password" id="apiKey" placeholder="gsk_..."/>
+
+    <button id="compareBtn" onclick="compareModels()">Compare Models</button>
+
+    <div id="result" style="display:none;">
+      <div id="winnerBanner" class="winner-banner"></div>
+      <div class="grid" id="modelsGrid"></div>
+    </div>
+
+  </div>
+  <script>
+    const MODELS = [
+  { id: 'llama-3.3-70b-versatile', name: 'LLaMA 3.3 70B' },
+  { id: 'mixtral-8x7b-32768', name: 'Mixtral 8x7B' },
+  { id: 'gemma2-9b-it', name: 'Gemma 2 9B' }
+];
+async function compareModels() {
+  const transcript = document.getElementById('transcript').value.trim();
+  const apiKey = document.getElementById('apiKey').value.trim();
+
+  if (!transcript) {
+    alert('Please paste the interview transcript.');
+    return;
+  }
+
+  if (!apiKey) {
+    alert('Please enter your GROQ API key.');
+    return;
+  }
+
+  document.getElementById('compareBtn').disabled = true;
+  document.getElementById('compareBtn').textContent = 'Comparing Models...';
+  document.getElementById('result').style.display = 'none';
+  const prompt = `Analyze this interview transcript and return ONLY valid JSON:
+{
+  "overallScore": <0-100>,
+  "decision": "Strong Hire" or "Conditional Hire" or "Reject",
+  "summary": "<2-3 sentence summary>",
+  "strengths": ["strength1", "strength2"],
+  "redFlags": ["flag1", "flag2"]
+}
+
+Transcript:
+${transcript}`;
+
+  try {
+
+    const results = await Promise.all(
+      MODELS.map(model =>
+        fetch('https://api.groq.com/openai/v1/chat/completions', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': `Bearer ${apiKey}`
+          },
+          body: JSON.stringify({
+            model: model.id,
+            max_tokens: 800,
+            temperature: 0.3,
+            messages: [{ role: 'user', content: prompt }]
+          })
+        })
+        .then(res => res.json())
+        .then(data => {
+  try {
+    const content = data.choices[0].message.content
+      .replace(/```json|```/g, '')
+      .trim();
+    return {
+      model: model.name,
+      result: JSON.parse(content)
+    };
+  } catch(e) {
+    return {
+      model: model.name,
+      result: {
+        overallScore: 0,
+        decision: 'Error',
+        summary: 'This model could not analyze the transcript.',
+        strengths: ['N/A'],
+        redFlags: ['N/A']
+      }
+    };
+  }
+})
+      )
+    );
+
+    renderComparison(results);
+
+  } catch (err) {
+    alert('Error: ' + err.message);
+  } finally {
+    document.getElementById('compareBtn').disabled = false;
+    document.getElementById('compareBtn').textContent = 'Compare Models';
+  }
+}
+function renderComparison(results) {
+  const winner = results.reduce((best, current) =>
+    current.result.overallScore > best.result.overallScore ? current : best
+  );
+
+  document.getElementById('winnerBanner').textContent =
+    ' Best Model: ' + winner.model + ' — Score: ' + winner.result.overallScore;
+
+  let html = '';
+
+  results.forEach(r => {
+    const decisionColor =
+      r.result.decision === 'Strong Hire' ? '#00b894' :
+      r.result.decision === 'Conditional Hire' ? '#f39c12' : '#ff4444';
+
+    html += `
+    <div class="model-card">
+      <div class="model-title">${r.model}</div>
+      <div class="model-score">${r.result.overallScore}/100</div>
+      <div class="model-decision" style="background:${decisionColor}">
+        ${r.result.decision}
+      </div>
+      <p class="model-summary">${r.result.summary}</p>
+      <br>
+      <strong style="font-size:13px;">Strengths:</strong>
+      <p class="model-summary">${r.result.strengths.join(', ')}</p>
+      <br>
+      <strong style="font-size:13px;">Red Flags:</strong>
+      <p class="model-summary">${r.result.redFlags.join(', ')}</p>
+    </div>`;
+  });
+
+  document.getElementById('modelsGrid').innerHTML = html;
+  document.getElementById('result').style.display = 'block';
+}
+  </script>
+</body>
+</html>
